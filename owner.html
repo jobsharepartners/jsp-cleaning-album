@@ -24,10 +24,9 @@ function matches(r,label){if(label==='繰越')return r.date>=shift(today(),-30)&
 // Cleaning date stays unchanged. OUT-day cards are display-only references.
 function plannedDeferral(r){
   const raw=String(r.propertyName||'').trim();
-  const checkin=/^★/.test(raw);
   const suffix=raw.match(/[！!]+$/u);
-  // A check-in schedule is never treated as a planned deferral.
-  if(checkin||!suffix)return {name:raw,days:0,outDate:''};
+  // IN on the cleaning day and an earlier OUT date can coexist.
+  if(!suffix)return {name:raw,days:0,outDate:''};
   const name=raw.slice(0,-suffix[0].length).trimEnd();
   const days=suffix[0].length;
   if(!name||!/^\d{4}-\d{2}-\d{2}$/.test(r.date||''))return {name:raw,days:0,outDate:''};
