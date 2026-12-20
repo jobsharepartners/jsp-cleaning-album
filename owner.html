@@ -21,6 +21,13 @@ function bounds(){const d=today();$('date').min=shift(d,-30);$('date').max=shift
 function clearTasks(){generation++;if(taskStop)taskStop();taskStop=null;rows=[];$('tasks').replaceChildren();$('stats').replaceChildren();$('updated').textContent='';}
 function reset(){clearTasks();if(ownerStop)ownerStop();ownerStop=null;ownerId='';$('portal').hidden=true;$('ownerName').textContent='';}
 function matches(r,label){if(label==='繰越')return r.date>=shift(today(),-30)&&r.date<today()&&r.status!=='完了';return r.date===$('date').value&&(label==='全件'||r.status===label)}
+// Name aliases never affect IN/OUT marker detection or album matching.
+function displayName(r,original){
+  const alias=typeof r.ownerPropertyName==='string'?r.ownerPropertyName.trim():'';
+  if(!alias)return original;
+  const prefix=String(r.propertyName||'').trim().match(/^★+/)?.[0]||'';
+  return prefix&&!alias.startsWith('★')?prefix+alias:alias;
+}
 // Cleaning date stays unchanged. OUT-day cards are display-only references.
 function plannedDeferral(r){
   const raw=String(r.propertyName||'').trim();
@@ -40,7 +47,7 @@ function makeTask(r,info,reference=false){
   const item=document.createElement('div');
   item.className='task'+(reference?' planned-out':'');
   const left=document.createElement('div'),name=document.createElement('div');
-  name.className='name';name.textContent=info.name;
+  name.className='name';name.textContent=displayName(r,info.name);
   if(!reference&&/^★/.test(String(r.propertyName||'').trim())){
     item.classList.add('checkin');
     const badge=document.createElement('span');badge.className='in-label';badge.textContent='INあり';left.append(badge);
@@ -94,7 +101,7 @@ function render(){
     }
   }
 }
-function subscribe(){clearTasks();bounds();if(!ownerId)return;const g=generation;filter='全件';$('tasks').textContent='読み込み中…';$('message').textContent='';taskStop=onSnapshot(query(collection(db,'owners',ownerId,'schedules'),where('date','>=',shift(today(),-30)),where('date','<=',shift(today(),7))),{includeMetadataChanges:true},snap=>{if(g!==generation)return;if(snap.metadata.fromCache){$('tasks').textContent='サーバー確認中…';$('stats').replaceChildren();return}rows=snap.docs.map(d=>d.data()).sort((a,b)=>String(a.propertyName).localeCompare(String(b.propertyName),'ja',{numeric:true}));render();$('updated').textContent='表示確認 '+new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'});},()=>{if(g!==generation)return;clearTasks();$('message').textContent='清掃予定を取得できません。権限または通信状態をご確認ください。';});}
+function subscribe(){clearTasks();bounds();if(!ownerId)return;const g=generation;filter='全件';$('tasks').textContent='読み込み中…';$('message').textContent='';taskStop=onSnapshot(query(collection(db,'owners',ownerId,'schedules'),where('date','>=',shift(today(),-30)),where('date','<=',shift(today(),7))),{includeMetadataChanges:true},snap=>{if(g!==generation)return;if(snap.metadata.fromCache){$('tasks').textContent='サーバー確認中…';$('stats').replaceChildren();return}rows=snap.docs.map(d=>d.data()).sort((a,b)=>displayName(a,plannedDeferral(a).name).localeCompare(displayName(b,plannedDeferral(b).name),'ja',{numeric:true}));render();$('updated').textContent='表示確認 '+new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'});},()=>{if(g!==generation)return;clearTasks();$('message').textContent='清掃予定を取得できません。権限または通信状態をご確認ください。';});}
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('login').disabled=true;$('message').textContent='';try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value)}catch{$('message').textContent='ログインできません。メールアドレスとパスワードをご確認ください。'}finally{$('password').value='';$('login').disabled=false}};
 $('logout').onclick=async()=>{reset();await signOut(auth)};
 onAuthStateChanged(auth,u=>{reset();$('loginPanel').hidden=!!u;$('logout').hidden=!u;$('message').textContent='';if(!u)return;$('message').textContent='閲覧権限を確認中…';ownerStop=onSnapshot(query(collection(db,'owners'),where('uid','==',u.uid),where('enabled','==',true)),{includeMetadataChanges:true},snap=>{if(auth.currentUser?.uid!==u.uid)return;if(snap.metadata.fromCache){clearTasks();$('portal').hidden=true;return}if(snap.size!==1){clearTasks();ownerId='';$('portal').hidden=true;$('message').textContent='有効なオーナー登録がありません。ログアウトしてオーナー用アカウントでログインしてください。';return}const d=snap.docs[0];$('ownerName').textContent=d.data().ownerName;$('message').textContent='';$('portal').hidden=false;if(ownerId!==d.id||!taskStop){ownerId=d.id;$('date').value=today();subscribe()}},()=>{clearTasks();ownerId='';$('portal').hidden=true;$('message').textContent='閲覧権限を確認できません。管理者にお問い合わせください。'});});
