@@ -9,17 +9,32 @@ body{background:#edf3f9}main{padding:16px 14px}header{background:linear-gradient
 .status.defer-status{background:#ffe7c1;color:#93520a}
 .defer-heading{font-size:14px;color:#93520a;margin:20px 0 6px}
 .defer-legend{font-size:12px;color:#93520a;margin:-5px 0 12px}
-</style></head><body><main><header><div><h1>JSP SYSTEM</h1><small>オーナー専用 清掃管理</small></div><button id="logout" hidden>ログアウト・アカウント切替</button></header><section class="panel" id="loginPanel"><h2>ログイン</h2><form id="loginForm"><input id="email" type="email" placeholder="メールアドレス" autocomplete="username" required><input id="password" type="password" placeholder="パスワード" autocomplete="current-password" required><button class="primary" id="login">ログイン</button></form></section><p id="message" role="status"></p><section id="portal" hidden><h2 id="ownerName"></h2><div class="panel"><div class="dates"><button id="prev" aria-label="前日">❮</button><input type="date" id="date" aria-label="清掃日"><button id="next" aria-label="翌日">❯</button><button id="today">今日</button></div><div class="stats" id="stats"></div></div><div class="panel"><h2 id="heading">清掃予定</h2><p class="legend">★ INあり：当日チェックイン予定の物件</p><p class="defer-legend">繰越予定：OUT日に表示する参考情報（清掃件数には含みません）</p><div id="tasks"></div><small id="updated"></small></div></section></main><script type="module">
+.view-tabs{display:flex;gap:8px;margin:14px 0 0}
+.view-tabs button{flex:1;background:#fff;border:1px solid #cbd5e1;color:#245b91;font-weight:650}
+.view-tabs button[aria-pressed="true"]{background:#1763c6;border-color:#1763c6;color:white}
+#historyPanel h2{margin:0 0 4px;color:#193d65}
+.history-range{display:block;margin-bottom:14px}
+.history-form{display:grid;gap:10px}
+.history-form label{font-size:12px;color:#475569;display:block;font-weight:600}
+.history-form input{width:100%;min-width:0;margin-top:4px}
+.history-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.history-actions{display:flex;gap:8px}
+.history-actions .primary{flex:1}
+.history-date{font-size:12px;color:#52647a;font-weight:650;margin-bottom:5px}
+#historyCount{display:block;margin:14px 0 8px}
+#historyError{color:#a32929;font-size:13px;margin:0}
+.history-empty{padding:14px 0;color:#64748b}
+</style></head><body><main><header><div><h1>JSP SYSTEM</h1><small>オーナー専用 清掃管理</small></div><button id="logout" hidden>ログアウト・アカウント切替</button></header><section class="panel" id="loginPanel"><h2>ログイン</h2><form id="loginForm"><input id="email" type="email" placeholder="メールアドレス" autocomplete="username" required><input id="password" type="password" placeholder="パスワード" autocomplete="current-password" required><button class="primary" id="login">ログイン</button></form></section><p id="message" role="status"></p><section id="portal" hidden><h2 id="ownerName"></h2><nav class="view-tabs" aria-label="表示切替"><button id="viewSchedule" type="button" aria-pressed="true">清掃予定</button><button id="viewHistory" type="button" aria-pressed="false">完了履歴</button></nav><div id="scheduleView"><div class="panel"><div class="dates"><button id="prev" aria-label="前日">❮</button><input type="date" id="date" aria-label="清掃日"><button id="next" aria-label="翌日">❯</button><button id="today">今日</button></div><div class="stats" id="stats"></div></div><div class="panel"><h2 id="heading">清掃予定</h2><p class="legend">★ INあり：当日チェックイン予定の物件</p><p class="defer-legend">繰越予定：OUT日に表示する参考情報（清掃件数には含みません）</p><div id="tasks"></div><small id="updated"></small></div></div><section class="panel" id="historyPanel" hidden><h2>清掃完了履歴</h2><small class="history-range" id="historyRange"></small><form id="historyForm" class="history-form"><label for="historyKeyword">物件名<input type="search" id="historyKeyword" placeholder="物件名の一部を入力" autocomplete="off"></label><div class="history-dates"><label for="historyFrom">開始日<input type="date" id="historyFrom"></label><label for="historyTo">終了日<input type="date" id="historyTo"></label></div><div class="history-actions"><button class="primary" type="submit">検索</button><button id="historyClear" type="button">クリア</button></div><p id="historyError" role="alert" hidden></p></form><small id="historyCount" role="status" aria-live="polite"></small><div id="historyResults"></div></section></section></main><script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {getFirestore,collection,query,where,onSnapshot} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 const app=initializeApp({apiKey:'AIzaSyB4GGNl7duF-UBbPiLxFlqkV622U1pd_A8',authDomain:'jsp-cleaning-album.firebaseapp.com',projectId:'jsp-cleaning-album',storageBucket:'jsp-cleaning-album.firebasestorage.app',messagingSenderId:'1042829628780',appId:'1:1042829628780:web:ecbcfa9c9a149e0a64cf49'},'jsp-owner-portal');
-const auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);let ownerStop=null,taskStop=null,ownerId='',rows=[],filter='全件',generation=0;
+const auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);let ownerStop=null,taskStop=null,ownerId='',rows=[],filter='全件',generation=0,activeView='schedule',dataReady=false,queryDay='',historyQuery={keyword:'',from:'',to:''};
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function shift(d,n){const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)}
 function bounds(){const d=today();$('date').min=shift(d,-30);$('date').max=shift(d,7);if(!$('date').value||$('date').value<$('date').min||$('date').value>$('date').max)$('date').value=d; $('prev').disabled=$('date').value<=$('date').min;$('next').disabled=$('date').value>=$('date').max;}
-function clearTasks(){generation++;if(taskStop)taskStop();taskStop=null;rows=[];$('tasks').replaceChildren();$('stats').replaceChildren();$('updated').textContent='';}
-function reset(){clearTasks();if(ownerStop)ownerStop();ownerStop=null;ownerId='';$('portal').hidden=true;$('ownerName').textContent='';}
+function clearTasks(){dataReady=false;generation++;if(taskStop)taskStop();taskStop=null;rows=[];$('tasks').replaceChildren();$('stats').replaceChildren();$('updated').textContent='';renderHistory();}
+function reset(){clearTasks();resetHistory();setView('schedule');if(ownerStop)ownerStop();ownerStop=null;ownerId='';$('portal').hidden=true;$('ownerName').textContent='';}
 function matches(r,label){if(label==='繰越')return r.date>=shift(today(),-30)&&r.date<today()&&r.status!=='完了';return r.date===$('date').value&&(label==='全件'||r.status===label)}
 // Name aliases never affect IN/OUT marker detection or album matching.
 function displayName(r,original){
@@ -43,7 +58,7 @@ function plannedDeferral(r){
   }catch{return {name:raw,days:0,outDate:''}}
 }
 function shortDate(d){const p=d.split('-');return Number(p[1])+'/'+Number(p[2])}
-function makeTask(r,info,reference=false){
+function makeTask(r,info,reference=false,history=false){
   const item=document.createElement('div');
   item.className='task'+(reference?' planned-out':'');
   const left=document.createElement('div'),name=document.createElement('div');
@@ -52,7 +67,9 @@ function makeTask(r,info,reference=false){
     item.classList.add('checkin');
     const badge=document.createElement('span');badge.className='in-label';badge.textContent='INあり';left.append(badge);
   }
-  if(!reference&&filter==='繰越'){
+  if(history){
+    const date=document.createElement('div');date.className='history-date';date.textContent='清掃日：'+r.date.replaceAll('-','/');left.append(date);
+  }else if(!reference&&filter==='繰越'){
     const date=document.createElement('div');date.className='carry-date';date.textContent='清掃予定日：'+r.date;left.append(date);
   }
   left.append(name);
@@ -77,6 +94,68 @@ function makeTask(r,info,reference=false){
   s.textContent=reference?'繰越予定':r.status;
   item.append(left,s);return item;
 }
+function historyBounds(){
+  const max=today(),min=shift(max,-30);
+  for(const id of ['historyFrom','historyTo']){
+    const el=$(id);el.min=min;el.max=max;
+    if(el.value&&el.value<min)el.value=min;
+    if(el.value&&el.value>max)el.value=max;
+  }
+  $('historyRange').textContent=min.replaceAll('-','/')+' ～ '+max.replaceAll('-','/')+'（完了分）';
+  return {min,max};
+}
+function resetHistory(){
+  historyQuery={keyword:'',from:'',to:''};
+  for(const id of ['historyKeyword','historyFrom','historyTo'])$(id).value='';
+  $('historyError').hidden=true;$('historyError').textContent='';
+  historyBounds();renderHistory();
+}
+function searchKey(value){
+  return String(value||'').normalize('NFKC').toLowerCase().replace(/\s+/gu,'');
+}
+function findCompleted(items,params,min,max){
+  const from=params.from&&params.from>min?params.from:min;
+  const to=params.to&&params.to<max?params.to:max;
+  const q=searchKey(params.keyword);
+  return items.filter(r=>r.status==='完了'&&r.date>=from&&r.date<=to&&
+    (!q||[r.ownerPropertyName,r.propertyName].some(v=>searchKey(v).includes(q))))
+    .sort((a,b)=>b.date.localeCompare(a.date)||
+      displayName(a,plannedDeferral(a).name).localeCompare(displayName(b,plannedDeferral(b).name),'ja',{numeric:true}));
+}
+function renderHistory(){
+  const result=$('historyResults'),count=$('historyCount');
+  result.replaceChildren();
+  const {min,max}=historyBounds();
+  if(!dataReady){count.textContent='清掃履歴を確認中…';return;}
+  const found=findCompleted(rows,historyQuery,min,max);
+  count.textContent='検索結果：'+found.length+'件';
+  if(!found.length){const p=document.createElement('p');p.className='history-empty';p.textContent='条件に該当する清掃完了履歴はありません。';result.append(p);return;}
+  const frag=document.createDocumentFragment();
+  for(const r of found)frag.append(makeTask(r,plannedDeferral(r),false,true));
+  result.append(frag);
+}
+function setView(view){
+  activeView=view;
+  const history=view==='history';
+  $('scheduleView').hidden=history;$('historyPanel').hidden=!history;
+  $('viewSchedule').setAttribute('aria-pressed',String(!history));
+  $('viewHistory').setAttribute('aria-pressed',String(history));
+  if(history)renderHistory();
+}
+$('viewSchedule').onclick=()=>setView('schedule');
+$('viewHistory').onclick=()=>setView('history');
+$('historyForm').onsubmit=e=>{
+  e.preventDefault();
+  const from=$('historyFrom').value,to=$('historyTo').value;
+  if(from&&to&&from>to){
+    $('historyError').textContent='開始日は終了日以前の日付を指定してください。';
+    $('historyError').hidden=false;return;
+  }
+  $('historyError').hidden=true;
+  historyQuery={keyword:$('historyKeyword').value.trim(),from,to};
+  renderHistory();
+};
+$('historyClear').onclick=resetHistory;
 function render(){
   const stats=$('stats');stats.replaceChildren();
   for(const label of ['全件','繰越','清掃前','清掃中','完了']){
@@ -101,9 +180,9 @@ function render(){
     }
   }
 }
-function subscribe(){clearTasks();bounds();if(!ownerId)return;const g=generation;filter='全件';$('tasks').textContent='読み込み中…';$('message').textContent='';taskStop=onSnapshot(query(collection(db,'owners',ownerId,'schedules'),where('date','>=',shift(today(),-30)),where('date','<=',shift(today(),7))),{includeMetadataChanges:true},snap=>{if(g!==generation)return;if(snap.metadata.fromCache){$('tasks').textContent='サーバー確認中…';$('stats').replaceChildren();return}rows=snap.docs.map(d=>d.data()).sort((a,b)=>displayName(a,plannedDeferral(a).name).localeCompare(displayName(b,plannedDeferral(b).name),'ja',{numeric:true}));render();$('updated').textContent='表示確認 '+new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'});},()=>{if(g!==generation)return;clearTasks();$('message').textContent='清掃予定を取得できません。権限または通信状態をご確認ください。';});}
+function subscribe(){clearTasks();bounds();if(!ownerId)return;const g=generation;filter='全件';queryDay=today();$('tasks').textContent='読み込み中…';$('message').textContent='';taskStop=onSnapshot(query(collection(db,'owners',ownerId,'schedules'),where('date','>=',shift(today(),-30)),where('date','<=',shift(today(),7))),{includeMetadataChanges:true},snap=>{if(g!==generation)return;if(snap.metadata.fromCache){dataReady=false;rows=[];renderHistory();$('tasks').textContent='サーバー確認中…';$('stats').replaceChildren();return}rows=snap.docs.map(d=>d.data()).sort((a,b)=>displayName(a,plannedDeferral(a).name).localeCompare(displayName(b,plannedDeferral(b).name),'ja',{numeric:true}));dataReady=true;render();if(activeView==='history')renderHistory();$('updated').textContent='表示確認 '+new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'});},()=>{if(g!==generation)return;clearTasks();$('message').textContent='清掃予定を取得できません。権限または通信状態をご確認ください。';});}
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('login').disabled=true;$('message').textContent='';try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value)}catch{$('message').textContent='ログインできません。メールアドレスとパスワードをご確認ください。'}finally{$('password').value='';$('login').disabled=false}};
 $('logout').onclick=async()=>{reset();await signOut(auth)};
 onAuthStateChanged(auth,u=>{reset();$('loginPanel').hidden=!!u;$('logout').hidden=!u;$('message').textContent='';if(!u)return;$('message').textContent='閲覧権限を確認中…';ownerStop=onSnapshot(query(collection(db,'owners'),where('uid','==',u.uid),where('enabled','==',true)),{includeMetadataChanges:true},snap=>{if(auth.currentUser?.uid!==u.uid)return;if(snap.metadata.fromCache){clearTasks();$('portal').hidden=true;return}if(snap.size!==1){clearTasks();ownerId='';$('portal').hidden=true;$('message').textContent='有効なオーナー登録がありません。ログアウトしてオーナー用アカウントでログインしてください。';return}const d=snap.docs[0];$('ownerName').textContent=d.data().ownerName;$('message').textContent='';$('portal').hidden=false;if(ownerId!==d.id||!taskStop){ownerId=d.id;$('date').value=today();subscribe()}},()=>{clearTasks();ownerId='';$('portal').hidden=true;$('message').textContent='閲覧権限を確認できません。管理者にお問い合わせください。'});});
-function changeDate(){bounds();filter='全件';render()}$('date').onchange=changeDate;$('prev').onclick=()=>{$('date').value=shift($('date').value,-1);changeDate()};$('next').onclick=()=>{$('date').value=shift($('date').value,1);changeDate()};$('today').onclick=()=>{$('date').value=today();changeDate()};bounds();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ownerId){const old=$('date').value;bounds();if(old!==$('date').value)subscribe()}});
+function changeDate(){bounds();filter='全件';render()}$('date').onchange=changeDate;$('prev').onclick=()=>{$('date').value=shift($('date').value,-1);changeDate()};$('next').onclick=()=>{$('date').value=shift($('date').value,1);changeDate()};$('today').onclick=()=>{$('date').value=today();changeDate()};bounds();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ownerId){const old=$('date').value;bounds();if(old!==$('date').value||queryDay!==today())subscribe()}});
 </script></body></html>
